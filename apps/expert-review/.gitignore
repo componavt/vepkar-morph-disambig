@@ -1,0 +1,5 @@
+/node_modules/
+/dist/
+/.tgcloud/
+/.local/
+!/tgcloud/lib/

@@ -10,9 +10,8 @@ Axes
   * how we decide  -- per word, or a two-pass "chorus" that sees predicted
                       gramsets of neighbouring words.
 
-Only train and dev are used. Test texts are excluded from every auxiliary data
-source (unannotated and unambiguous tokens included); dev texts are excluded
-from auxiliary training data as well.
+Only train and dev are selected by default. Test items can be requested for
+final evaluation. Dev and test texts are excluded from auxiliary training data.
 """
 
 from __future__ import annotations
@@ -103,10 +102,14 @@ class Corpus:
     wf_dialects: dict[tuple[str, int, str], frozenset] = field(default_factory=dict)
     train: list[Item] = field(default_factory=list)
     dev: list[Item] = field(default_factory=list)
+    test: list[Item] = field(default_factory=list)
 
 
-def load_corpus(log=print) -> Corpus:
+def load_corpus(log=print, *, item_splits=("train", "dev")) -> Corpus:
     corpus = Corpus()
+    items_by_split = {"train": corpus.train, "dev": corpus.dev, "test": corpus.test}
+    if not set(item_splits) <= items_by_split.keys():
+        raise ValueError(f"Unknown item split: {item_splits}")
     log("loading benchmark instances and split ...")
     bench = load_benchmark_context(DATA_DIR, TAG, include_words=False)
     for lang, text_id, split in bench.split_rows:
@@ -163,15 +166,15 @@ def load_corpus(log=print) -> Corpus:
     log("building benchmark items ...")
     for inst in bench.instances:
         split = corpus.split_of_text.get((inst.language, int(inst.text_id)))
-        if split not in ("train", "dev"):
+        if split not in item_splits:
             continue
         item = make_item(corpus, inst.language, int(inst.word_id),
                          gold_key=(int(inst.gold_analysis.wordform_id), inst.gold_analysis.gramset),
                          allowed=[(int(c.wordform_id), c.gramset) for c in inst.candidates])
         if item is None:
             continue
-        (corpus.train if split == "train" else corpus.dev).append(item)
-    log(f"train items {len(corpus.train)}, dev items {len(corpus.dev)}")
+        items_by_split[split].append(item)
+    log(", ".join(f"{split} items {len(items_by_split[split])}" for split in item_splits))
     return corpus
 
 

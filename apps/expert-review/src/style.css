@@ -1,0 +1,91 @@
+:root {
+  font-family: "Source Sans 3", system-ui, sans-serif;
+  color-scheme: light;
+  --page: #f4f6f0;
+  --paper: #fff;
+  --ink: #21322c;
+  --muted: #52665a;
+  --line: #d5ded3;
+  --accent: #1d674f;
+  --accent-ink: #fff;
+  --tint: #e5f0e6;
+  --mark: #f6e8bb;
+  --error: #9c392c;
+  color: var(--ink);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #17221e;
+    --paper: #202e28;
+    --ink: #eef4ec;
+    --muted: #b4c4b9;
+    --line: #43584d;
+    --accent: #a1d4b7;
+    --accent-ink: #17221e;
+    --tint: #2a4538;
+    --mark: #64511e;
+    --error: #ffae9f;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.5; }
+button, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .67; }
+button:focus-visible, a:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.layout { width: min(100%, 664px); margin: auto; padding: 28px 22px 36px; }
+.header { margin-bottom: 26px; }
+.brand { margin: 0 0 5px; color: var(--accent); font-weight: 720; }
+h1 { margin: 0; font-size: clamp(1.6rem, 5.5vw, 2.45rem); line-height: 1.12; letter-spacing: -.035em; }
+.demo { margin: 10px 0 0; color: var(--muted); font-size: .9rem; }
+.progress { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+progress { flex: 1; height: 8px; border: 0; border-radius: 10px; background: var(--line); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 17px 19px; }
+.context { margin-bottom: 21px; }
+.context-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--muted); }
+.context-heading h2 { margin: 0; font-size: .9rem; font-weight: 650; }
+.level { font: 650 .78rem system-ui, sans-serif; color: var(--accent); }
+.sentence { margin: 13px 0 3px; font-family: Georgia, serif; font-size: clamp(1.24rem, 4.7vw, 1.65rem); overflow-wrap: anywhere; }
+mark { background: var(--mark); color: var(--ink); font-weight: 700; padding: 0 .15em; border-radius: .22em; }
+.controls { margin: 0; border: 0; padding: 0; min-width: 0; }
+.section-label { padding: 0; font-weight: 750; margin-bottom: 13px; font-size: 1.08rem; }
+.field { margin: 0 0 13px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; padding: 3px 11px 11px; }
+.field legend { padding: 0 5px; font-size: .95rem; font-weight: 600; }
+.choices { display: flex; gap: 7px; }
+.choice { flex: 1; position: relative; cursor: pointer; min-width: 0; }
+.choice input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.choice span { display: block; text-align: center; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 8px 3px; font-weight: 640; }
+.choice input:checked + span { border-color: var(--accent); background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compact { margin-top: 18px; }
+.compact .choices { max-width: 390px; }
+.comment label { display: block; margin: 0 0 6px; font-size: .9rem; color: var(--muted); }
+textarea { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; resize: vertical; background: var(--paper); color: var(--ink); }
+.actions { margin-top: 15px; }
+.primary, .download { border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-ink); padding: 11px 16px; font-weight: 700; text-decoration: none; }
+.status { min-height: 1.5em; margin: 7px 0 0; color: var(--muted); font-size: .87rem; }
+.error { color: var(--error); }
+.link { border: 0; padding: 6px 0; color: var(--accent); background: none; text-decoration: underline; text-underline-offset: 3px; }
+.feedback button { margin-right: 11px; }
+.footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 13px; }
+.export { margin-top: 10px; }
+.export textarea { display: block; min-height: 5rem; margin-top: 14px; font-family: monospace; }
+.download { display: inline-block; }
+.timing { display: inline-block; margin-left: 12px; }
+.completed h2, .export h2 { margin-top: 0; }
+.completed p { margin-bottom: 0; }
+
+@media (max-width: 420px) {
+  .layout { padding: 20px 13px 24px; }
+  .primary { width: 100%; }
+}
