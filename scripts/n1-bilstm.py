@@ -43,7 +43,7 @@ GRID = [(scope, lemma) for scope in ("vep", "karelian", "all") for lemma in ("of
 class Encoder:
     """Turns corpus items into integer tensors."""
 
-    def __init__(self, corpus, names, fit_items):
+    def __init__(self, corpus, names, fit_items, affix_features=None):
         self.corpus, self.names = corpus, names
         chars, words, parts, grams = Counter(), Counter(), Counter(), Counter()
         for it in fit_items:
@@ -62,6 +62,12 @@ class Encoder:
         self.part = N.vocab(parts, 1)
         self.gram = N.vocab(grams, 1)
         self.lang = {l: i for i, l in enumerate(L.LANGS)}
+        self.affix_features = affix_features
+        if affix_features is not None:
+            self.affix_vocab = N.vocab(Counter(
+                feature for it in fit_items for features in affix_features[it.lang, it.word_id]
+                for feature in features
+            ), 1)
 
     def window(self, it):
         toks = self.corpus.sentences[(it.lang, it.sentence_id)]
@@ -89,8 +95,12 @@ class Encoder:
         for wf, gid, g in it.candidates:
             lemma = N.candidate_lemma(self.corpus, self.names, it.lang, wf, gid)
             cands.append((self.parts_of(g), self.gram.get(g, 1), self.chars_of(lemma or "?")))
-        return {"lang": self.lang[it.lang], "pos": pos, "chars": tok_chars, "words": tok_words,
+        data = {"lang": self.lang[it.lang], "pos": pos, "chars": tok_chars, "words": tok_words,
                 "parts": tok_parts, "cands": cands, "gold": it.gold}
+        if self.affix_features is not None:
+            data["affix"] = [sorted({self.affix_vocab.get(name, 1) for name in features})
+                             for features in self.affix_features[it.lang, it.word_id]]
+        return data
 
 
 def pad(seqs, value=0):
@@ -123,6 +133,8 @@ def collate(batch, device):
         "cand_parts": pad(cand_parts), "cand_gram": torch.tensor(cand_gram), "cand_chars": pad(cand_chars),
         "cand_item": torch.tensor(cand_item), "gold": torch.tensor(gold),
     }
+    if "affix" in batch[0]:
+        t["cand_affix"] = pad([features for ex in batch for features in ex["affix"]])
     return {k: v.to(device) for k, v in t.items()}
 
 
@@ -161,6 +173,12 @@ class Ranker(nn.Module):
         self.cand = nn.Sequential(nn.Linear(cand_dim, 2 * hidden), nn.Tanh())
         self.score = nn.Sequential(nn.Linear(6 * hidden, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, 1))
         self.drop = nn.Dropout(dropout)
+        self.affix = None
+        if enc.affix_features is not None:
+            # Begin with the same candidate projection as the paired baseline.
+            self.affix = nn.Embedding.from_pretrained(
+                torch.zeros(len(enc.affix_vocab), 2 * hidden), freeze=False, padding_idx=0,
+            )
 
     def forward(self, b):
         tok = torch.cat([self.chars(b["tok_chars"]), self.word(b["tok_words"]), bag(self.part, b["tok_parts"])], -1)
@@ -175,7 +193,10 @@ class Ranker(nn.Module):
         c = [bag(self.part, b["cand_parts"]), self.gram(b["cand_gram"])]
         if self.use_lemma:
             c.append(self.lemma_chars(b["cand_chars"]))
-        c = self.cand(torch.cat(c, -1))
+        c = self.cand[0](torch.cat(c, -1))
+        if self.affix is not None:
+            c = c + self.affix(b["cand_affix"]).sum(dim=1)
+        c = self.cand[1](c)
         t = target[b["cand_item"]]
         return self.score(torch.cat([t, c, t * c], -1)).squeeze(-1)
 
@@ -213,11 +234,12 @@ def accuracy(data, scores):
     return sum(max(range(len(s)), key=s.__getitem__) == ex["gold"] for ex, s in zip(data, scores)) / len(data)
 
 
-def train(corpus, names, fit, holdout, lemma, seed, device, epochs=30, patience=4, batch_size=32, lr=2e-3):
+def train(corpus, names, fit, holdout, lemma, seed, device, epochs=30, patience=4, batch_size=32, lr=2e-3,
+          *, affix_features=None):
     """Train on ``fit`` with early stopping on ``holdout``; returns (model, encoder, history, best)."""
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
-    enc = Encoder(corpus, names, fit)
+    enc = Encoder(corpus, names, fit, affix_features)
     fit_d, hold_d = ([enc.encode(it) for it in part] for part in (fit, holdout))
     model = Ranker(enc, lemma == "on").to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)

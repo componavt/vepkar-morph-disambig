@@ -186,13 +186,12 @@ def accuracy(data, scores):
     return sum(max(range(len(s)), key=s.__getitem__) == ex["gold"] for ex, s in zip(data, scores)) / len(data)
 
 
-def run(corpus, names, key, scope, lemma, seed, device, epochs=8, patience=2, batch_size=16,
-        lr_encoder=3e-5, lr_head=1e-3, suffix=""):
+def train(corpus, names, key, fit, holdout, lemma, seed, device, epochs=8, patience=2,
+          batch_size=16, lr_encoder=3e-5, lr_head=1e-3):
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
-    fit, holdout, dev = N.split_items(corpus, scope)
     data = Data(corpus, names, fit, key)
-    fit_d, hold_d, dev_d = ([data.encode(it) for it in part] for part in (fit, holdout, dev))
+    fit_d, hold_d = ([data.encode(it) for it in part] for part in (fit, holdout))
     tokenizer = AutoTokenizer.from_pretrained(ENCODERS[key])
     model = Ranker(ENCODERS[key], data, lemma == "on").to(device)
     collate = Collator(tokenizer, key, lemma == "on", device)
@@ -230,7 +229,18 @@ def run(corpus, names, key, scope, lemma, seed, device, epochs=8, patience=2, ba
             if bad >= patience:
                 break
     model.load_state_dict(best_state)
-    scores = predict(model, dev_d, collate)
+    return model, data, collate, history, best
+
+
+def run(corpus, names, key, scope, lemma, seed, device, epochs=8, patience=2, batch_size=16,
+        lr_encoder=3e-5, lr_head=1e-3, suffix=""):
+    t0 = time.time()
+    fit, holdout, dev = N.split_items(corpus, scope)
+    model, data, collate, history, best = train(
+        corpus, names, key, fit, holdout, lemma, seed, device, epochs, patience, batch_size,
+        lr_encoder, lr_head,
+    )
+    scores = predict(model, [data.encode(it) for it in dev], collate)
     rows, summary = N.evaluate_scores(corpus, dev, scores)
     config = {"model": "n2-encoder", "encoder": ENCODERS[key], "scope": scope, "lemma": lemma, "seed": seed,
               "epochs_max": epochs, "lr_encoder": lr_encoder, "lr_head": lr_head, "batch": batch_size}
