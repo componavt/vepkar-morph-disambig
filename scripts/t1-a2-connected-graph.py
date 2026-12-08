@@ -75,13 +75,18 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         raise GraphInputError(f"cannot read {path}: {exc}") from exc
 
 
-def checked_inputs(a1_dir: Path) -> tuple[dict, dict[str, str], list, list, list]:
+def checked_inputs(a1_dir: Path, prediction_sha256: str | None = None) -> tuple[dict, dict[str, str], list, list, list]:
     summary = read_json(a1_dir / "summary.json")
     if summary.get("target_split") != "dev":
         raise GraphInputError("connected graph requires the checked A1 dev output")
     prediction = summary.get("prediction_source", {})
-    if not isinstance(prediction, dict) or prediction.get("sha256") != prediction.get("expected_sha256"):
+    if not isinstance(prediction, dict):
+        raise GraphInputError("A1 summary has no prediction source")
+    expected_prediction = prediction_sha256 or prediction.get("expected_sha256")
+    if not expected_prediction or prediction.get("sha256") != expected_prediction:
         raise GraphInputError("A1 summary does not confirm the frozen prediction checksum")
+    if prediction_sha256 and sha256(Path(prediction["path"])) != prediction_sha256:
+        raise GraphInputError("A1 source predictions differ from the supplied checksum")
     output_hashes = summary.get("output_sha256")
     if not isinstance(output_hashes, dict):
         raise GraphInputError("A1 summary has no output checksums")
@@ -312,7 +317,8 @@ def draw_contour_edge(ax, source, target, r_source, r_target, row, max_count):
     return points
 
 
-def draw_network(node_rows: list[dict], edge_rows: list[dict], output: Path, *, dual: bool = False, partition_labels: bool = False) -> None:
+def draw_network(node_rows: list[dict], edge_rows: list[dict], output: Path, *, dual: bool = False,
+                 partition_labels: bool = False, pdf: bool = False) -> None:
     nodes = {row["gramset"]: row for row in node_rows}
     fig, ax = plt.subplots(figsize=(13.6, 9.2))
     ax.set_aspect("equal")
@@ -344,6 +350,7 @@ def draw_network(node_rows: list[dict], edge_rows: list[dict], output: Path, *, 
         ("SG+ACC", "SG+GEN"): (-5.55, 0.35),
         ("SG+GEN", "SG+ACC"): (-2.55, 0.35),
         ("SG+GEN", "SG+NOM"): (-1.55, 2.65),
+        ("SG+NOM", "SG+GEN"): (-1.70, 1.72),
         ("SG+NOM", "PL+NOM"): (2.05, 0.95),
         ("PL+NOM", "SG+NOM"): (2.05, -0.15),
         ("PL+NOM", "PL+ACC"): (4.95, -1.20),
@@ -433,6 +440,8 @@ def draw_network(node_rows: list[dict], edge_rows: list[dict], output: Path, *, 
     fig.text(0.5, 0.04, footer, ha="center", va="bottom", fontsize=9.5)
     fig.subplots_adjust(top=0.92, bottom=0.11)
     fig.savefig(output.with_suffix(".png"), dpi=300, bbox_inches="tight", facecolor="white")
+    if pdf:
+        fig.savefig(output.with_suffix(".pdf"), bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
@@ -636,10 +645,10 @@ def write_csv(path: Path, rows: list[dict], fields: tuple[str, ...]) -> None:
         writer.writerows(rows)
 
 
-def run(a1_dir: Path, output_dir: Path) -> dict:
+def run(a1_dir: Path, output_dir: Path, *, prediction_sha256: str | None = None, pdf: bool = False) -> dict:
     if output_dir.exists() or output_dir.is_symlink():
         raise GraphInputError(f"refusing to overwrite existing output: {output_dir}")
-    summary, input_hashes, instances, candidates, conflict_rows = checked_inputs(a1_dir)
+    summary, input_hashes, instances, candidates, conflict_rows = checked_inputs(a1_dir, prediction_sha256)
     nodes, edges, stats = assemble_statistics(instances, candidates, conflict_rows)
     output_dir.mkdir(parents=True)
     counts = [
@@ -654,6 +663,7 @@ def run(a1_dir: Path, output_dir: Path) -> dict:
         output_dir / "connected-graph-partitions",
         dual=True,
         partition_labels=True,
+        pdf=pdf,
     )
 
     write_csv(
@@ -677,7 +687,7 @@ def run(a1_dir: Path, output_dir: Path) -> dict:
     )
     caption = f"""# Подпись к графу: connected-graph-partitions
 
-Направленные ошибки выбора грамсета на dev. Показан связный подграф из пяти грамсетов и девяти ненулевых направлений, охватывающий {stats['covered_error_count']} из {stats['different_gramset_error_count']} ошибок с несовпадением грамсета ({format_percent(stats['covered_error_rate'])}). Золотой сплошной контур каждого узла обозначает множество употреблений, которым данный грамсет назначен в текущей разметке benchmark; синий пунктирный контур — множество употреблений, которым его назначила модель Top-1. Gold-only показывает число употреблений этого gold-грамсета, отнесённых моделью к другим грамсетам; «Совпало» — число совпадений по грамсету; Top-1-only — число употреблений, ошибочно отнесённых моделью к данному грамсету при другом gold.
+Направленные ошибки выбора грамсета на dev. Показан связный подграф: грамсетов — {stats['node_count']}, ненулевых направлений — {stats['displayed_directed_edges']}. Он охватывает {stats['covered_error_count']} из {stats['different_gramset_error_count']} ошибок с несовпадением грамсета ({format_percent(stats['covered_error_rate'])}). Золотой сплошной контур каждого узла обозначает множество употреблений, которым данный грамсет назначен в текущей разметке benchmark; синий пунктирный контур — множество употреблений, которым его назначила модель Top-1. Gold-only показывает число употреблений этого gold-грамсета, отнесённых моделью к другим грамсетам; «Совпало» — число совпадений по грамсету; Top-1-only — число употреблений, ошибочно отнесённых моделью к данному грамсету при другом gold.
 
 Размер золотых и синих окружностей рассчитан по одной общей логарифмически преобразованной шкале: максимальная площадь в три раза больше минимальной. Точные количества приведены числами. Взаимное смещение и перекрытие окружностей схематичны и не кодируют величину совпадения. Ленты направлены от gold-грамсета к ошибочно выбранному грамсету Top-1; их ширина отражает число ошибок. Подпись ленты содержит ошибки, число возможностей и долю.
 
@@ -703,7 +713,7 @@ Gold означает сохранённую экспертную метку ben
         "edge_visual_encoding": "contour ribbon with white center; outer width is twice the error-count-scaled ribbon width; separate thin outlined arrow head",
         "gold_prediction_sets": "G_g={dev usage: gold gramset g}; P_g={dev usage: frozen top1 gramset g}; overlap counts gramset agreement only",
         "node_area_ratio_max_to_min": MAX_TO_MIN_NODE_AREA,
-        "rendered_formats": ["png"],
+        "rendered_formats": ["png", "pdf"] if pdf else ["png"],
         "statistics": stats,
         "nodes": nodes,
         "edges": edges,
@@ -720,9 +730,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--a1-dir", type=Path, default=A1_DIR)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--prediction-sha256", help="Require this checksum for the source predictions of an alternate A1 export")
+    parser.add_argument("--pdf", action="store_true", help="Also export the figure as a vector PDF")
     args = parser.parse_args()
     try:
-        result = run(args.a1_dir.resolve(), args.output_dir.resolve())
+        result = run(args.a1_dir.resolve(), args.output_dir.resolve(),
+                     prediction_sha256=args.prediction_sha256, pdf=args.pdf)
     except (GraphInputError, OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))
