@@ -187,7 +187,8 @@ def accuracy(data, scores):
 
 
 def train(corpus, names, key, fit, holdout, lemma, seed, device, epochs=8, patience=2,
-          batch_size=16, lr_encoder=3e-5, lr_head=1e-3):
+          batch_size=16, lr_encoder=3e-5, lr_head=1e-3, *, optimizer_foreach=None,
+          optimizer_fused=None):
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
     data = Data(corpus, names, fit, key)
@@ -199,7 +200,7 @@ def train(corpus, names, key, fit, holdout, lemma, seed, device, epochs=8, patie
     enc_ids = {id(p) for p in enc_params}
     head = [p for p in model.parameters() if id(p) not in enc_ids]
     opt = torch.optim.AdamW([{"params": enc_params, "lr": lr_encoder}, {"params": head, "lr": lr_head}],
-                            weight_decay=0.01)
+                            weight_decay=0.01, foreach=optimizer_foreach, fused=optimizer_fused)
     steps = epochs * ((len(fit_d) + batch_size - 1) // batch_size)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[lr_encoder, lr_head], total_steps=steps,
                                                 pct_start=0.1, anneal_strategy="linear")
